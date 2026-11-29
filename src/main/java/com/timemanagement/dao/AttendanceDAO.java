@@ -181,50 +181,91 @@ public class AttendanceDAO {
     public boolean clockOut(int recordId, LocalDateTime clockOutDateTime)
             throws AttendanceException, DatabaseOperationException {
 
-        String selectSql = "SELECT record_date, clock_in FROM attendance WHERE record_id = ?";
-        String updateSql = "UPDATE attendance SET clock_out_date = ?, clock_out = ?, hours_worked = ?, overtime_hours = ?, status = ? WHERE record_id = ?";
+        String selectSql = "SELECT record_date, clock_in, clock_out " +
+                "FROM attendance WHERE record_id = ? FOR UPDATE";
+
+        String updateSql = "UPDATE attendance SET clock_out_date = ?, clock_out = ?, " +
+                "hours_worked = ?, overtime_hours = ?, status = ? " +
+                "WHERE record_id = ? AND clock_out IS NULL";
 
         try (Connection conn = DBConnection.getInstance().getConnection()) {
-            LocalDate inDate = null;
-            LocalTime inTime = null;
+            boolean originalAutoCommit = conn.getAutoCommit();
+            int originalIsolation = conn.getTransactionIsolation();
 
-            try (PreparedStatement selStmt = conn.prepareStatement(selectSql)) {
-                selStmt.setInt(1, recordId);
-                try (ResultSet rs = selStmt.executeQuery()) {
-                    if (rs.next()) {
+            try {
+                conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+                conn.setAutoCommit(false);
+
+                LocalDate inDate;
+                LocalTime inTime;
+
+                // Lock the attendance row so concurrent clock-outs cannot overwrite it.
+                try (PreparedStatement selStmt = conn.prepareStatement(selectSql)) {
+                    selStmt.setInt(1, recordId);
+
+                    try (ResultSet rs = selStmt.executeQuery()) {
+                        if (!rs.next() || rs.getTime("clock_out") != null) {
+                            conn.rollback();
+                            return false;
+                        }
+
                         inDate = rs.getDate("record_date").toLocalDate();
                         inTime = rs.getTime("clock_in").toLocalTime();
                     }
                 }
-            }
 
-            if (inDate == null || inTime == null) {
-                return false;
-            }
+                AttendanceRecord record = new AttendanceRecord();
+                record.setRecordDate(inDate);
+                record.setClockIn(inTime);
 
-            // Construct AttendanceRecord to compute hours with strict timestamp validation
-            AttendanceRecord record = new AttendanceRecord();
-            record.setRecordDate(inDate);
-            record.setClockIn(inTime);
+                try {
+                    record.setClockOutDateTime(clockOutDateTime);
+                } catch (IllegalArgumentException ex) {
+                    throw new AttendanceException(ex.getMessage());
+                }
 
-            try {
-                record.setClockOutDateTime(clockOutDateTime);
-            } catch (IllegalArgumentException ex) {
-                throw new AttendanceException(ex.getMessage());
-            }
+                try (PreparedStatement updStmt = conn.prepareStatement(updateSql)) {
+                    updStmt.setDate(1, Date.valueOf(record.getClockOutDate()));
+                    updStmt.setTime(2, Time.valueOf(record.getClockOut()));
+                    updStmt.setDouble(3, record.getHoursWorked());
+                    updStmt.setDouble(4, record.getOvertimeHours());
+                    updStmt.setString(5, record.getStatus().name());
+                    updStmt.setInt(6, recordId);
 
-            try (PreparedStatement updStmt = conn.prepareStatement(updateSql)) {
-                updStmt.setDate(1, Date.valueOf(record.getClockOutDate()));
-                updStmt.setTime(2, Time.valueOf(record.getClockOut()));
-                updStmt.setDouble(3, record.getHoursWorked());
-                updStmt.setDouble(4, record.getOvertimeHours());
-                updStmt.setString(5, record.getStatus().name());
-                updStmt.setInt(6, recordId);
+                    if (updStmt.executeUpdate() != 1) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
 
-                return updStmt.executeUpdate() > 0;
+                conn.commit();
+                return true;
+
+            } catch (AttendanceException ex) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+                throw ex;
+
+            } catch (SQLException ex) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+                throw new DatabaseOperationException(
+                        "Error recording clock-out: " + ex.getMessage(), ex);
+
+            } finally {
+                try {
+                    conn.setTransactionIsolation(originalIsolation);
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException ignored) {
+                }
             }
         } catch (SQLException ex) {
-            throw new DatabaseOperationException("Error recording clock-out: " + ex.getMessage(), ex);
+            throw new DatabaseOperationException(
+                    "Database connection error during clock-out: " + ex.getMessage(), ex);
         }
     }
 
@@ -314,4 +355,33 @@ public class AttendanceDAO {
         rec.setUserName(userName);
         return rec;
     }
+    /**
+ * Finds an attendance record by its ID for a specific employee.
+ */
+public Optional<AttendanceRecord> findByRecordId(int recordId, int userId)
+throws DatabaseOperationException {
+
+String sql = "SELECT a.*, u.name AS user_name " +
+    "FROM attendance a " +
+    "JOIN users u ON a.user_id = u.user_id " +
+    "WHERE a.record_id = ? AND a.user_id = ?";
+
+try (Connection conn = DBConnection.getInstance().getConnection();
+ PreparedStatement stmt = conn.prepareStatement(sql)) {
+
+stmt.setInt(1, recordId);
+stmt.setInt(2, userId);
+
+try (ResultSet rs = stmt.executeQuery()) {
+    if (rs.next()) {
+        return Optional.of(mapRowToAttendance(rs));
+    }
+}
+} catch (SQLException ex) {
+throw new DatabaseOperationException(
+        "Error fetching attendance record: " + ex.getMessage(), ex);
+}
+
+return Optional.empty();
+}
 }

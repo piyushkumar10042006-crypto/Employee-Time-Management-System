@@ -113,4 +113,75 @@ class ConcurrentClockInTest {
         Optional<AttendanceRecord> postClockOut = attendanceDAO.findActiveShift(testUser.getUserId());
         assertFalse(postClockOut.isPresent(), "No active shift should remain after clock out");
     }
+
+    @Test
+    @DisplayName("Two concurrent clock-outs: exactly one succeeds")
+    void testConcurrentClockOutPrevention() throws Exception {
+        int threads = 2;
+
+        LocalDateTime clockInTime = LocalDateTime.now()
+                .minusMinutes(5).withNano(0);
+        LocalDateTime clockOutTime = LocalDateTime.now().withNano(0);
+
+        AttendanceRecord activeRecord = attendanceDAO.clockIn(
+                testUser.getUserId(), clockInTime, "Concurrent clock-out test");
+
+        int recordId = activeRecord.getRecordId();
+
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch readyLatch = new CountDownLatch(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+
+        AtomicInteger successCount = new AtomicInteger();
+        AtomicInteger rejectedCount = new AtomicInteger();
+        AtomicInteger unexpectedCount = new AtomicInteger();
+
+        for (int i = 0; i < threads; i++) {
+            executor.submit(() -> {
+                readyLatch.countDown();
+
+                try {
+                    startLatch.await();
+
+                    boolean result = attendanceDAO.clockOut(
+                            recordId, clockOutTime);
+
+                    if (result) {
+                        successCount.incrementAndGet();
+                    } else {
+                        rejectedCount.incrementAndGet();
+                    }
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                    unexpectedCount.incrementAndGet();
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        try {
+            assertTrue(readyLatch.await(5, TimeUnit.SECONDS),
+                    "Both threads should be ready");
+
+            startLatch.countDown();
+
+            assertTrue(doneLatch.await(10, TimeUnit.SECONDS),
+                    "Both clock-out requests should complete");
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, successCount.get(),
+                "Exactly one clock-out must succeed");
+        assertEquals(1, rejectedCount.get(),
+                "The second clock-out must be rejected");
+        assertEquals(0, unexpectedCount.get(),
+                "No unexpected exceptions should occur");
+
+        assertFalse(attendanceDAO.findActiveShift(testUser.getUserId()).isPresent(),
+                "No active shift should remain");
+    }
+
 }

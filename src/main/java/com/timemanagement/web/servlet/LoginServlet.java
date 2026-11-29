@@ -55,7 +55,7 @@ public class LoginServlet extends HttpServlet {
         }
 
         try {
-            User user = authService.authenticate(loginReq.getEmail().trim(), loginReq.getPassword().trim());
+            User user = authService.authenticate(loginReq.getEmail().trim(), loginReq.getPassword());
             WebSecurityUtil.createWebSession(req, user);
 
             SafeUserDTO safeUser = SafeUserDTO.fromUser(user);

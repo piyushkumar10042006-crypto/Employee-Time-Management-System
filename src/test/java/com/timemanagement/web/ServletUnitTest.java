@@ -125,6 +125,31 @@ public class ServletUnitTest {
     }
 
     @Test
+    @DisplayName("LoginServlet - Preserves leading and trailing password spaces")
+    void testLoginPreservesPasswordSpaces() throws Exception {
+        String passwordWithSpaces = " secret123 ";
+
+        when(authService.authenticate("john@example.com", passwordWithSpaces))
+                .thenReturn(sampleEmployee);
+        when(request.getSession(true)).thenReturn(session);
+
+        setRequestBody(
+                JsonUtil.getMapper().writeValueAsString(
+                        java.util.Map.of(
+                                "email", " john@example.com ",
+                                "password", passwordWithSpaces
+                        )
+                )
+        );
+
+        LoginServlet servlet = new LoginServlet(authService);
+        servlet.doPost(request, response);
+
+        verify(authService).authenticate("john@example.com", passwordWithSpaces);
+        verify(response).setStatus(HttpServletResponse.SC_OK);
+    }
+
+    @Test
     @DisplayName("LoginServlet - Invalid credentials returns 401 Unauthorized")
     void testLoginInvalidCredentials() throws Exception {
         when(authService.authenticate("john@example.com", "wrongpass"))
@@ -251,11 +276,21 @@ public class ServletUnitTest {
         when(request.getSession(false)).thenReturn(session);
         when(session.getAttribute(WebSecurityUtil.SESSION_USER_KEY)).thenReturn(sampleEmployee);
 
-        when(attendanceService.clockOut(eq(sampleEmployee))).thenReturn(true);
-        AttendanceRecord updated = new AttendanceRecord(101, 10, LocalDate.now(), LocalTime.of(9, 0),
-                LocalDate.now(), LocalTime.of(17, 0), 8.0, 0.0, AttendanceStatus.PRESENT, null);
-        when(attendanceService.getTodayRecord(10)).thenReturn(Optional.of(updated));
+        AttendanceRecord active = new AttendanceRecord(
+            101, 10, LocalDate.now(),
+            LocalTime.of(9, 0), null, null, 0.0, 0.0,
+            AttendanceStatus.PRESENT, null);
 
+        AttendanceRecord updated = new AttendanceRecord(
+            101, 10, LocalDate.now(),
+            LocalTime.of(9, 0), LocalDate.now(), LocalTime.of(17, 0),
+            8.0, 0.0, AttendanceStatus.PRESENT, null);
+
+        when(attendanceService.getActiveShift(10))
+            .thenReturn(Optional.of(active));
+        when(attendanceService.clockOut(eq(sampleEmployee))).thenReturn(true);
+        when(attendanceService.getAttendanceRecord(101, 10))
+            .thenReturn(Optional.of(updated));
         setRequestBody("{}");
 
         AttendanceClockOutServlet servlet = new AttendanceClockOutServlet(attendanceService);

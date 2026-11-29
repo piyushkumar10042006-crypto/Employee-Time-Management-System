@@ -56,12 +56,8 @@ public class AttendanceClockInServlet extends HttpServlet {
         String notes = body != null ? body.getNotes() : null;
 
         try {
-            AttendanceRecord record;
-            if (body != null && body.getClockInTime() != null) {
-                record = attendanceService.clockIn(user, body.getClockInTime(), notes);
-            } else {
-                record = attendanceService.clockIn(user, notes);
-            }
+            // Always use server time; do not trust client-supplied timestamps.
+            AttendanceRecord record = attendanceService.clockIn(user, notes);
 
             JsonUtil.sendSuccess(resp, HttpServletResponse.SC_CREATED, "Clock-in recorded successfully.", record);
         } catch (AttendanceException ex) {

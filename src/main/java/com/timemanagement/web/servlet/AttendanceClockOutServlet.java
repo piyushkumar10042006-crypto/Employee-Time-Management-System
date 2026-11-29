@@ -55,20 +55,29 @@ public class AttendanceClockOutServlet extends HttpServlet {
         }
 
         try {
-            boolean success;
-            if (body != null && body.getClockOutTime() != null) {
-                success = attendanceService.clockOut(user, body.getClockOutTime());
-            } else {
-                success = attendanceService.clockOut(user);
-            }
+                        // Capture the active record before closing the shift.
+                        Optional<AttendanceRecord> activeRecord =
+                        attendanceService.getActiveShift(user.getUserId());
 
-            if (!success) {
-                JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, "Failed to record clock-out.");
-                return;
-            }
+                // Always use server time; do not trust client-supplied timestamps.
+                boolean success = attendanceService.clockOut(user);
 
-            Optional<AttendanceRecord> updatedRecord = attendanceService.getTodayRecord(user.getUserId());
-            JsonUtil.sendSuccess(resp, HttpServletResponse.SC_OK, "Clock-out recorded successfully.", updatedRecord.orElse(null));
+                if (!success) {
+                    JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST,
+                            "Failed to record clock-out.");
+                    return;
+                }
+
+                // Fetch the exact completed record, including overnight shifts.
+                Optional<AttendanceRecord> updatedRecord = Optional.empty();
+
+                if (activeRecord.isPresent()) {
+                    updatedRecord = attendanceService.getAttendanceRecord(
+                            activeRecord.get().getRecordId(), user.getUserId());
+                }
+
+                JsonUtil.sendSuccess(resp, HttpServletResponse.SC_OK,
+                        "Clock-out recorded successfully.", updatedRecord.orElse(null));
         } catch (AttendanceException ex) {
             LOGGER.warn("Clock-out rejected for user {}: {}", user.getUserId(), ex.getMessage());
             JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, ex.getMessage());
