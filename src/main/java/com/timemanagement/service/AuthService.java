@@ -22,7 +22,11 @@ public class AuthService {
         this.userDAO = userDAO;
     }
 
-    public User login(String email, String password) throws AuthenticationException, DatabaseOperationException {
+    /**
+     * Authenticates user credentials without mutating desktop SessionManager.
+     * Dedicated for session-based web backends (Jakarta Servlets / HttpSession).
+     */
+    public User authenticate(String email, String password) throws AuthenticationException, DatabaseOperationException {
         if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
             throw new AuthenticationException("Email and password must not be empty.");
         }
@@ -32,7 +36,11 @@ public class AuthService {
             throw new AuthenticationException("Invalid email or password. Please try again.");
         }
 
-        User user = userOpt.get();
+        return userOpt.get();
+    }
+
+    public User login(String email, String password) throws AuthenticationException, DatabaseOperationException {
+        User user = authenticate(email, password);
         SessionManager.getInstance().login(user);
         return user;
     }

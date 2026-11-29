@@ -15,6 +15,7 @@ import com.timemanagement.service.AttendanceService;
 import com.timemanagement.service.AuthService;
 import com.timemanagement.service.LeaveService;
 import com.timemanagement.service.ReportService;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,22 @@ public class LiveDatabaseIntegrationTest {
     static void setUpAll() throws Exception {
         DBConnection.reinitializeForDatabase(TEST_DB_URL);
         DBInitializer.initializeDatabase();
+        resetTestUserBalances();
+    }
+
+    @AfterAll
+    static void tearDownAll() {
+        resetTestUserBalances();
+    }
+
+    private static void resetTestUserBalances() {
+        try (Connection conn = DBConnection.getInstance().getConnection();
+             PreparedStatement stmt = conn.prepareStatement(
+                     "UPDATE users SET leave_balance = 20 WHERE email IN ('emily@company.com', 'employee@company.com', 'david@company.com')")) {
+            stmt.executeUpdate();
+        } catch (Exception ex) {
+            System.err.println("Notice: Failed to reset test user balances in test DB: " + ex.getMessage());
+        }
     }
 
     // 1. Database Connection & Schema Initialization
@@ -178,6 +195,11 @@ public class LiveDatabaseIntegrationTest {
                     System.err.println("Warning: Failed to clean up test leave record " + createdLeaveId + ": " + ex.getMessage());
                 }
             }
+            // Restore test employee's balance in test database to ensure repeatability
+            try (Connection conn = DBConnection.getInstance().getConnection();
+                 PreparedStatement stmt = conn.prepareStatement("UPDATE users SET leave_balance = 20 WHERE email = 'emily@company.com'")) {
+                stmt.executeUpdate();
+            } catch (Exception ignored) {}
         }
     }
 
