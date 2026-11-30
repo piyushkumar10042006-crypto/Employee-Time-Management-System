@@ -66,7 +66,10 @@ public class AttendanceService {
     public Optional<AttendanceRecord> getTodayRecord(int userId) throws DatabaseOperationException {
         return attendanceDAO.findTodayRecord(userId);
     }
-
+    public Optional<AttendanceRecord> getAttendanceRecord(int recordId, int userId)
+    throws DatabaseOperationException {
+return attendanceDAO.findByRecordId(recordId, userId);
+}
     public Optional<AttendanceRecord> getActiveShift(int userId) throws DatabaseOperationException {
         return attendanceDAO.findActiveShift(userId);
     }

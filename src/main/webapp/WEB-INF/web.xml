@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee
+                             https://jakarta.ee/xml/ns/jakartaee/web-app_6_0.xsd"
+         version="6.0">
+
+    <display-name>Employee Time Management System - Servlet Backend</display-name>
+    <description>Jakarta EE 10 / Tomcat 10.1 REST API Backend for Employee Time Management</description>
+
+    <!-- Application Lifecycle Listener -->
+    <listener>
+        <listener-class>com.timemanagement.web.listener.AppContextListener</listener-class>
+    </listener>
+
+    <!-- Authentication and Security Filter -->
+    <filter>
+        <filter-name>AuthenticationFilter</filter-name>
+        <filter-class>com.timemanagement.web.filter.AuthenticationFilter</filter-class>
+    </filter>
+    <filter-mapping>
+        <filter-name>AuthenticationFilter</filter-name>
+        <url-pattern>/api/attendance/*</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>AuthenticationFilter</filter-name>
+        <url-pattern>/api/leaves/*</url-pattern>
+    </filter-mapping>
+
+    <!-- Authentication Servlets -->
+    <servlet>
+        <servlet-name>LoginServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LoginServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LoginServlet</servlet-name>
+        <url-pattern>/api/login</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>LogoutServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LogoutServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LogoutServlet</servlet-name>
+        <url-pattern>/api/logout</url-pattern>
+    </servlet-mapping>
+
+    <!-- Attendance Servlets -->
+    <servlet>
+        <servlet-name>AttendanceClockInServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.AttendanceClockInServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AttendanceClockInServlet</servlet-name>
+        <url-pattern>/api/attendance/clock-in</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AttendanceClockOutServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.AttendanceClockOutServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AttendanceClockOutServlet</servlet-name>
+        <url-pattern>/api/attendance/clock-out</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AttendanceTodayServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.AttendanceTodayServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AttendanceTodayServlet</servlet-name>
+        <url-pattern>/api/attendance/today</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AttendanceHistoryServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.AttendanceHistoryServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AttendanceHistoryServlet</servlet-name>
+        <url-pattern>/api/attendance/history</url-pattern>
+    </servlet-mapping>
+
+    <!-- Leave Management Servlets -->
+    <servlet>
+        <servlet-name>LeaveApplyServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LeaveApplyServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LeaveApplyServlet</servlet-name>
+        <url-pattern>/api/leaves/apply</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>LeaveListServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LeaveListServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LeaveListServlet</servlet-name>
+        <url-pattern>/api/leaves</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>LeavePendingServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LeavePendingServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LeavePendingServlet</servlet-name>
+        <url-pattern>/api/leaves/pending</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>LeaveReviewServlet</servlet-name>
+        <servlet-class>com.timemanagement.web.servlet.LeaveReviewServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>LeaveReviewServlet</servlet-name>
+        <url-pattern>/api/leaves/review</url-pattern>
+    </servlet-mapping>
+
+    <!-- Session Configuration: 30 minutes inactivity timeout -->
+    <session-config>
+        <session-timeout>30</session-timeout>
+        <cookie-config>
+            <http-only>true</http-only>
+            <secure>false</secure>
+        </cookie-config>
+        <tracking-mode>COOKIE</tracking-mode>
+    </session-config>
+
+</web-app>

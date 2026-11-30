@@ -14,3 +14,6 @@ bin/
 
 # macOS
 .DS_Store
+# API testing session cookies
+cookies.txt
+manager-cookies.txt

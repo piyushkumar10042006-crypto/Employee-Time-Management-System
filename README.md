@@ -6,21 +6,25 @@
 [![Security](https://img.shields.io/badge/Password-BCrypt%20Salted-red?style=for-the-badge)](https://www.mindrot.org/projects/jBCrypt/)
 [![UI](https://img.shields.io/badge/Swing-FlatLaf%203.5-007ACC?style=for-the-badge&logo=java&logoColor=white)](https://www.formdev.com/flatlaf/)
 [![Tests](https://img.shields.io/badge/JUnit-5%20Jupiter-25A162?style=for-the-badge&logo=junit5&logoColor=white)](#automated-testing-suite)
+[![Jakarta EE](https://img.shields.io/badge/Jakarta%20EE-10%20%2F%20Tomcat%2010.1-red?style=for-the-badge&logo=apachetomcat&logoColor=white)](#-servlet-backend-architecture-apache-tomcat-101)
 
 > **Academic Project — University Review 2 Technical Upgrade**
-> An enterprise-grade desktop Java Swing application built with Core Java, HikariCP Connection Pooling, BCrypt Password Security, JDBC Transactions, and Multithreading to track employee attendance, overnight shifts, and leave approvals with role-based access.
+> A dual-architecture enterprise system featuring the **primary Java Swing desktop application** (FlatLaf, multithreading, HikariCP, BCrypt, JDBC transactions) alongside a secure **Jakarta Servlet 6.0 REST backend** (Tomcat 10.1 compatible) exposing secure JSON APIs with session-based authentication and role-based access control.
 
 ---
 
 ## 📋 Table of Contents
 - [Project Overview](#project-overview)
+- [Dual Architecture Overview](#dual-architecture-overview)
 - [Review 2 Architectural Improvements](#review-2-architectural-improvements)
+- [Servlet Backend Architecture (Apache Tomcat 10.1)](#-servlet-backend-architecture-apache-tomcat-101)
+- [REST API Endpoint Reference](#-rest-api-endpoint-reference)
 - [Core Features & Shift Workflows](#core-features--shift-workflows)
 - [Database Schema & Migration Strategy](#database-schema--migration-strategy)
 - [Connection Pooling & Transaction Design](#connection-pooling--transaction-design)
 - [Password Security & BCrypt Migration](#password-security--bcrypt-migration)
 - [Automated Testing Suite (JUnit 5)](#automated-testing-suite)
-- [How to Run (macOS & Cross-Platform)](#how-to-run)
+- [How to Run (Desktop Swing & Tomcat Backend)](#how-to-run)
 - [Demo Credentials](#demo-credentials)
 - [Review 2 Presentation Guide](#review-2-presentation-guide)
 
@@ -51,49 +55,237 @@ Following Review 1 faculty feedback (scored 30 marks), the system underwent rigo
 | **Credential Management** | Hardcoded passwords in properties file. | **12-Factor App Security**: Environment variable overrides (`DB_URL`, `DB_USER`, `DB_PASSWORD`), `.gitignore` protection, and clean `db.properties.example` template. |
 | **Overnight Shift Handling** | `Duration.between` on `LocalTime` yielded negative durations clamped to `0.0 hrs`. Clock-out failed the next day. | **`LocalDateTime` + `clock_out_date`**: Persists actual clock-in and clock-out dates. Calculates durations and overtime accurately across midnight. Rejects invalid timestamps. |
 | **Duplicate Clock-In Prevention** | Checked calendar date only; threw raw SQL error 1062 due to restrictive `uq_user_date`. | **Database-Level Mutual Exclusion**: Virtual column `active_shift_marker` with `UNIQUE KEY uq_active_user_shift` physically guarantees at most ONE open shift per employee. Dropped restrictive `uq_user_date`. |
-| **Automated Test Coverage** | Manual `main` runner scripts only. | **JUnit 5 Suite (15 Automated Tests)**: Standardized `mvn test` running against isolated `employee_time_test_db`. Zero modifications to demo/production data. |
+| **Automated Test Coverage** | Manual `main` runner scripts only. | **JUnit 5 Suite (47 Automated Tests)**: Standardized `mvn test` covering unit and integration testing of core business logic, multithreading, and all Jakarta Servlets. |
+| **Servlet Implementation (10 Marks)** | Desktop GUI only; no web or remote API tier. | **Jakarta Servlet 6.0 REST Backend**: Fully compatible with Apache Tomcat 10.1 & Java 17. 10 REST endpoints, session-based auth (`HttpSession`), role authorization, safe DTOs without leaking hashes. |
 
 ---
 
-## 🏗 System Architecture Diagram
+## 🏛 Dual Architecture Overview
+
+The system is engineered as a **dual-interface enterprise application**:
+1. **Primary Interface — Java Swing Desktop Application**: Rich desktop GUI featuring FlatLaf SaaS styling, asynchronous worker threads (`SwingWorker`), real-time status badges, and single-user synchronized desktop session management (`SessionManager`).
+2. **Additional Backend Component — Jakarta Servlet REST API**: Standardized Jakarta EE 10 / Servlet 6.0 backend deployable to **Apache Tomcat 10.1**. Provides multi-client HTTP session tracking (`HttpSession`), role-based access control, safe JSON serialization (Jackson JSR-310), and complete separation from desktop session state.
+
+Both presentation clients share the same core business services, JDBC DAOs, and HikariCP connection pool without redundant logic or data divergence.
 
 ```
-+---------------------------------------------------------------------------------+
-|                               PRESENTATION LAYER                                |
-|        LoginFrame   |   MainDashboardFrame   |   UITheme   |   StatusBadges         |
-+---------------------------------------------------------------------------------+
-                                       │
-                        (Dispatches via EDT & SwingWorker)
-                                       ▼
-+---------------------------------------------------------------------------------+
-|                                SERVICE LAYER                                    |
-|   AuthService (BCrypt Migration)   |   AttendanceService (LocalDateTime Shifts) |
-|   LeaveService (ACID Approvals)    |   ReportService (Java Streams & Analytics) |
-+---------------------------------------------------------------------------------+
-           │                                                       │
-   (Multithreading)                                        (Leases Connection)
-           ▼                                                       ▼
-+-----------------------+                         +-------------------------------+
-|   BACKGROUND WORKERS  |                         |        DAO REPOSITORY         |
-|  LiveClockThread      |                         |  UserDAO   |  AttendanceDAO   |
-|  AsyncDataWorker<T>   |                         |  LeaveDAO  |  GenericDAO<T>   |
-+-----------------------+                         +-------------------------------+
-                                                                   │
-                                                   (try-with-resources Lease)
-                                                                   ▼
-                                                  +-------------------------------+
-                                                  |   HikariCP CONNECTION POOL    |
-                                                  |   Max: 10 | MinIdle: 2        |
-                                                  |   Timeout: 30s | AutoCommit:On|
-                                                  +-------------------------------+
-                                                                   │
-                                                                   ▼
-                                                  +-------------------------------+
-                                                  |        MySQL DATABASE         |
-                                                  |  employee_time_db (Production)|
-                                                  |  employee_time_test_db (Tests)|
-                                                  +-------------------------------+
++─────────────────────────────────────────────+       +─────────────────────────────────────────────+
+│     PRIMARY: JAVA SWING DESKTOP CLIENT      │       │     ADDITIONAL: JAKARTA SERVLET BACKEND     │
+│  LoginFrame | MainDashboardFrame | FlatLaf  │       │   Tomcat 10.1 | Jakarta Servlet 6.0 | DTOs  │
+│      (Desktop SessionManager.login())       │       │       (Per-Client Java HttpSession)         │
++─────────────────────────────────────────────+       +─────────────────────────────────────────────+
+                       │                                                     │
+                       ▼                                                     ▼
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+│                                        CORE SERVICE LAYER                                         │
+│       AuthService        │       AttendanceService       │              LeaveService              │
+│ (authenticate & login)   │    (Multi-Day Shift Rules)    │        (ACID Leave Approvals)          │
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+                                                  │
+                                                  ▼
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+│                                     JDBC DAO REPOSITORY LAYER                                     │
+│               UserDAO             │          AttendanceDAO          │          LeaveDAO           │
+│        (BCrypt On-Login Hash)     │      (Active Shift Lock)        │     (Row-Level Lock FOR UP) │
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+                                                  │
+                                                  ▼ (try-with-resources Lease)
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+│                                     HikariCP CONNECTION POOL                                      │
+│                      PoolName: EmployeeTimePool | Max: 10 | MinIdle: 2                            │
+│                 Clean shutdown via Swing WindowListener & Web AppContextListener                  │
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+                                                  │
+                                                  ▼
++───────────────────────────────────────────────────────────────────────────────────────────────────+
+│                                           MySQL DATABASE                                          │
+│                    employee_time_db (Live)  │  employee_time_test_db (Tests)                      │
++───────────────────────────────────────────────────────────────────────────────────────────────────+
 ```
+
+---
+
+## 🌐 Servlet Backend Architecture (Apache Tomcat 10.1)
+
+The Servlet component addresses the Review 2 rubric (**Servlet Implementation — 10 marks**).
+
+### Key Architectural Characteristics
+- **Jakarta EE 10 / Servlet 6.0**: Uses standard `jakarta.servlet.*` annotations (`@WebServlet`, `@WebFilter`, `@WebListener`) and web descriptor configuration (`src/main/webapp/WEB-INF/web.xml`).
+- **Session-Based Authentication (`HttpSession`)**: Unlike the desktop app which uses the Singleton `SessionManager`, the web backend leverages individual HTTP sessions (`req.getSession(true)`). Each web client receives a secure, HttpOnly session cookie (`JSESSIONID`).
+- **Strict Data Sanitization (`SafeUserDTO`)**: User passwords and BCrypt hashes are strictly excluded from API responses. The API returns only: `userId`, `name`, `email`, `role`, `department`, `leaveBalance`, and `roleBadge`.
+- **Role-Based Authorization**: Protected endpoints verify user identity via `AuthenticationFilter`. Manager-only endpoints (`/api/leaves/pending`, `/api/leaves/review`) strictly enforce `user.canApproveLeaves()` and return `403 Forbidden` for non-manager employees.
+- **Graceful Lifecycle Management (`AppContextListener`)**: Implements `ServletContextListener` to verify pool initialization on startup and properly invoke `DBConnection.getInstance().closePool()` on context shutdown.
+
+---
+
+## 📡 REST API Endpoint Reference
+
+| HTTP Method | Endpoint | Description | Role Required | Request Body | Status Codes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/login` | Authenticate user & create session | Public | `{"email": "...", "password": "..."}` | `200 OK`, `400 Bad Request`, `401 Unauthorized` |
+| `POST` | `/api/logout` | Terminate session & invalidate cookie | Authenticated | None | `200 OK` |
+| `POST` | `/api/attendance/clock-in` | Punch clock-in timestamp | Authenticated | `{"notes": "...", "clockInTime": "..."}` (optional) | `201 Created`, `400 Bad Request`, `401 Unauthorized` |
+| `POST` | `/api/attendance/clock-out` | Punch clock-out & calculate hours | Authenticated | `{"clockOutTime": "..."}` (optional) | `200 OK`, `400 Bad Request`, `401 Unauthorized` |
+| `GET` | `/api/attendance/today` | View today's active/completed record | Authenticated | None | `200 OK`, `401 Unauthorized` |
+| `GET` | `/api/attendance/history` | View personal attendance log | Authenticated | None | `200 OK`, `401 Unauthorized` |
+| `POST` | `/api/leaves/apply` | Submit time-off request | Authenticated | `{"leaveType": "...", "startDate": "...", "endDate": "...", "reason": "..."}` | `201 Created`, `400 Bad Request`, `401 Unauthorized` |
+| `GET` | `/api/leaves` | View personal leave requests | Authenticated | None | `200 OK`, `401 Unauthorized` |
+| `GET` | `/api/leaves/pending` | View all pending team leave requests | Manager, Admin | None | `200 OK`, `401 Unauthorized`, `403 Forbidden` |
+| `POST` | `/api/leaves/review` | Approve or reject a leave request | Manager, Admin | `{"leaveId": 12, "status": "APPROVED\|REJECTED"}` | `200 OK`, `400 Bad Request`, `403 Forbidden`, `404 Not Found` |
+
+---
+
+### Sample API Requests & Responses
+
+#### 1. Login (`POST /api/login`)
+**Request:**
+```bash
+curl -i -X POST http://localhost:8080/employee-time-management/api/login \
+  -H "Content-Type: application/json" \
+  -c cookies.txt \
+  -d '{"email": "employee@company.com", "password": "employee123"}'
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Authentication successful.",
+  "data": {
+    "userId": 3,
+    "name": "Alex Morgan",
+    "email": "employee@company.com",
+    "role": "EMPLOYEE",
+    "department": "Engineering",
+    "leaveBalance": 20,
+    "roleBadge": "Standard Employee"
+  }
+}
+```
+*(Notice: Password and BCrypt hash fields are strictly omitted).*
+
+#### 2. Clock In (`POST /api/attendance/clock-in`)
+**Request:**
+```bash
+curl -i -X POST http://localhost:8080/employee-time-management/api/attendance/clock-in \
+  -H "Content-Type: application/json" \
+  -b cookies.txt \
+  -d '{"notes": "Morning Shift"}'
+```
+**Response (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Clock-in recorded successfully.",
+  "data": {
+    "recordId": 45,
+    "userId": 3,
+    "recordDate": "2026-11-23",
+    "clockIn": "09:00:00",
+    "clockOutDate": null,
+    "clockOut": null,
+    "hoursWorked": 0.0,
+    "overtimeHours": 0.0,
+    "status": "PRESENT",
+    "notes": "Morning Shift"
+  }
+}
+```
+
+#### 3. Duplicate Clock-In Prevention (`POST /api/attendance/clock-in`)
+**Response (`400 Bad Request`):**
+```json
+{
+  "success": false,
+  "error": "You have an active clock-in session from 2026-11-23 at 09:00:00. Please clock out before starting a new shift."
+}
+```
+
+#### 4. Clock Out (`POST /api/attendance/clock-out`)
+**Request:**
+```bash
+curl -i -X POST http://localhost:8080/employee-time-management/api/attendance/clock-out \
+  -H "Content-Type: application/json" \
+  -b cookies.txt \
+  -d '{}'
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Clock-out recorded successfully.",
+  "data": {
+    "recordId": 45,
+    "userId": 3,
+    "recordDate": "2026-11-23",
+    "clockIn": "09:00:00",
+    "clockOutDate": "2026-11-23",
+    "clockOut": "17:30:00",
+    "hoursWorked": 8.5,
+    "overtimeHours": 0.5,
+    "status": "PRESENT",
+    "notes": "Morning Shift"
+  }
+}
+```
+
+#### 5. Apply for Leave (`POST /api/leaves/apply`)
+**Request:**
+```bash
+curl -i -X POST http://localhost:8080/employee-time-management/api/leaves/apply \
+  -H "Content-Type: application/json" \
+  -b cookies.txt \
+  -d '{"leaveType": "VACATION", "startDate": "2026-12-01", "endDate": "2026-12-03", "reason": "Family vacation"}'
+```
+**Response (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Leave application submitted successfully.",
+  "data": {
+    "leaveId": 18,
+    "userId": 3,
+    "leaveType": "VACATION",
+    "startDate": "2026-12-01",
+    "endDate": "2026-12-03",
+    "daysCount": 3,
+    "reason": "Family vacation",
+    "status": "PENDING"
+  }
+}
+```
+
+#### 6. Role Authorization Check: Employee Accessing Pending Leaves (`GET /api/leaves/pending`)
+**Request:**
+```bash
+curl -i -X GET http://localhost:8080/employee-time-management/api/leaves/pending \
+  -b cookies.txt
+```
+**Response (`403 Forbidden`):**
+```json
+{
+  "success": false,
+  "error": "Forbidden: Only Managers and Admins are authorized to view pending leave requests."
+}
+```
+
+#### 7. Manager Reviews Leave (`POST /api/leaves/review`)
+**Request (logged in as Manager):**
+```bash
+curl -i -X POST http://localhost:8080/employee-time-management/api/leaves/review \
+  -H "Content-Type: application/json" \
+  -b manager_cookies.txt \
+  -d '{"leaveId": 18, "status": "APPROVED"}'
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Leave request #18 has been successfully APPROVED."
+}
+```
+*(Atomic database transaction deducts 3 days from Alex Morgan's leave balance in `users` table).*
+
+---
 
 ---
 
@@ -165,7 +357,7 @@ Run all tests via Maven:
 mvn test
 ```
 
-### Verified Test Results (15/15 Passed):
+### Verified Test Results (47/47 Passed):
 ```
 [INFO] Running com.timemanagement.ConcurrentClockInTest
 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
@@ -175,10 +367,54 @@ mvn test
 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
   ✓ testConcurrentConnectionBorrowing (20 concurrent threads borrowing & returning connections)
 
+[INFO] Running com.timemanagement.LiveDatabaseIntegrationTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+  ✓ testDatabaseInit (schema initialization & connection lease)
+  ✓ testEmployeeAuth (valid & invalid credentials)
+  ✓ testClockInAndDuplicatePrevention (prevents multiple open shifts)
+  ✓ testClockOutAndDurationCalculation (hours worked & overtime)
+  ✓ testLeaveRequestLifecycle (apply, pending list, approve & deduct)
+  ✓ testReportServiceDataAggregation (stream calculations & CSV export)
+
+[INFO] Running com.timemanagement.web.ServletIntegrationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+  ✓ testLiveServletAuthentication (E2E login, SafeUserDTO without hash, session binding, logout)
+  ✓ testLiveAttendanceFlow (E2E clock-in, duplicate prevention, today record, clock-out, history)
+  ✓ testLiveLeaveWorkflow (E2E apply, 403 employee block, manager review, atomic DB deduction)
+
+[INFO] Running com.timemanagement.web.ServletUnitTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0
+  ✓ testLoginSuccess (200 OK, returns safe user DTO, binds HttpSession)
+  ✓ testLoginInvalidCredentials (401 Unauthorized)
+  ✓ testLoginEmptyPayload (400 Bad Request)
+  ✓ testLogoutSuccess (session invalidated, 200 OK)
+  ✓ testAuthFilterBlocksUnauthenticated (401 Unauthorized for /api/attendance/* and /api/leaves/*)
+  ✓ testAuthFilterPassesAuthenticated (passes valid session through filter chain)
+  ✓ testClockInSuccess (201 Created with AttendanceRecord)
+  ✓ testDuplicateClockInPrevention (400 Bad Request on active shift conflict)
+  ✓ testClockOutSuccess (200 OK with computed hours)
+  ✓ testTodayRecord (200 OK with shift details)
+  ✓ testAttendanceHistory (200 OK with history list)
+  ✓ testLeaveApplySuccess (201 Created with LeaveRequest)
+  ✓ testLeaveApplyInsufficientBalance (400 Bad Request)
+  ✓ testLeaveList (200 OK with personal leaves)
+  ✓ testLeavePendingAuthorization (403 Forbidden for employee, 200 OK for manager)
+  ✓ testLeaveReviewAuthorizationAndExecution (403 Forbidden for employee, 200 OK for manager)
+
 [INFO] Running com.timemanagement.TransactionRollbackTest
 [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
   ✓ testTransactionCommitDeductsBalance (atomic leave balance deduction)
   ✓ testTransactionRollbackOnInvalidLeave (failure rolls back without balance deduction)
+
+[INFO] Running com.timemanagement.VerifySystemSuite
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+  ✓ testModelInheritanceHierarchy (Employee, Manager, Admin extends User)
+  ✓ testPolymorphicPermissions (canApproveLeaves & canManageUsers polymorphism)
+  ✓ testDAOInterfaceCompliance (GenericDAO CRUD contracts)
+  ✓ testHikariCPConfigurationValues (pool bounds and timeout)
+  ✓ testPasswordUtilsBCryptCost (cost factor 12 & salt verification)
+  ✓ testAttendanceStatusEnums (PRESENT, HALF_DAY, LATE, ON_LEAVE)
+  ✓ testLeaveTypeAndStatusEnums (SICK, CASUAL, VACATION / PENDING, APPROVED, REJECTED)
 
 [INFO] Running com.timemanagement.OvernightShiftTest
 [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
@@ -197,7 +433,7 @@ mvn test
   ✓ testLegacyPlainTextFallback (legacy authentication support)
   ✓ testOnLoginMigration (conditionally upgrades plain-text to BCrypt in DB)
 
-[INFO] Results: Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Results: Tests run: 47, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
@@ -209,6 +445,7 @@ mvn test
 * **JDK 17 or higher** (Tested on OpenJDK 27 on Apple Silicon M1 macOS)
 * **MySQL Server** running locally on port `3306`
 * **Maven 3.8+**
+* **Apache Tomcat 10.1+** (for Servlet Backend WAR deployment)
 
 ### Step 1: Ensure MySQL is Running
 ```bash
@@ -229,13 +466,54 @@ Or copy the template:
 cp src/main/resources/db.properties.example src/main/resources/db.properties
 ```
 
-### Step 3: Run the Application
-```bash
-# Using Maven
-mvn clean compile exec:java
+---
 
-# Or using startup shell script
+### Step 3A: Launch the Primary Swing Desktop Application
+The desktop application is completely preserved and launches via `run.sh`:
+```bash
+# Using standard run script
 ./run.sh
+
+# Or directly via Maven
+mvn clean compile exec:java
+```
+
+---
+
+### Step 3B: Package & Deploy the Servlet Backend (Apache Tomcat 10.1)
+
+#### 1. Build the WAR file:
+```bash
+mvn clean package
+```
+This produces `target/employee-time-management.war`.
+
+#### 2. Deploy to Apache Tomcat 10.1:
+1. Copy the WAR file to Tomcat's `webapps/` folder:
+   ```bash
+   cp target/employee-time-management.war $CATALINA_HOME/webapps/
+   ```
+2. Start Tomcat:
+   ```bash
+   $CATALINA_HOME/bin/startup.sh
+   ```
+   *(On Windows: `%CATALINA_HOME%\bin\startup.bat`)*
+3. Tomcat automatically expands the WAR and mounts the application at:
+   ```
+   http://localhost:8080/employee-time-management/
+   ```
+4. Access endpoints:
+   ```bash
+   # Test Login API
+   curl -i -X POST http://localhost:8080/employee-time-management/api/login \
+     -H "Content-Type: application/json" \
+     -c cookies.txt \
+     -d '{"email":"employee@company.com","password":"employee123"}'
+   ```
+5. View Tomcat logs:
+   ```bash
+   tail -f $CATALINA_HOME/logs/catalina.out
+   ```
 ```
 
 ---

@@ -47,14 +47,20 @@ class PasswordSecurityTest {
     }
 
     @Test
-    @DisplayName("Already hashed password is never re-hashed (idempotence)")
-    void testAvoidDoubleHashing() {
-        String plain = "admin123";
-        String hash = PasswordUtils.hashPassword(plain);
+    @DisplayName("BCrypt-looking user password must still be hashed")
+    void testBcryptLookingPasswordIsHashed() {
+        // Simulate a user choosing a password that resembles a BCrypt hash.
+        String password = PasswordUtils.hashPassword("original");
+        assertTrue(PasswordUtils.isBCryptHash(password));
 
-        // Hashing an already hashed string should return the exact same hash
-        String rehashed = PasswordUtils.hashPassword(hash);
-        assertEquals(hash, rehashed, "Calling hashPassword on existing BCrypt hash must return it unchanged");
+        String newHash = PasswordUtils.hashPassword(password);
+
+        // The submitted password must never be stored unchanged.
+        assertNotEquals(password, newHash);
+
+        // The original submitted password must verify against the new hash.
+        assertTrue(PasswordUtils.verifyPassword(password, newHash));
+        assertFalse(PasswordUtils.verifyPassword("original", newHash));
     }
 
     @Test
